@@ -42,6 +42,43 @@ final class LSBSteganographyTests: XCTestCase {
         }
     }
 
+    func testEncode_scattersTouchedPixelsAcrossTheWholeImageRatherThanTheTopRows() throws {
+        let width = 64, height = 64
+        let image = try Self.makeTestImage(width: width, height: height)
+        // ~648 pixels needed (64-bit header + 235-byte payload) out of 4096 total — if this were
+        // still packed sequentially from the top-left, every touched pixel would fall within the
+        // top ~11 rows.
+        let message = String(repeating: "The quick brown fox jumps over the lazy dog. ", count: 5)
+        let encoded = try LSBSteganography.encode(message, into: image)
+
+        let original = try RGBAPixelBuffer.from(cgImage: image)
+        let modified = try RGBAPixelBuffer.from(cgImage: encoded)
+
+        var maxTouchedRow = -1
+        for pixelIndex in 0..<(width * height) {
+            let base = original.pixelOffset(pixelIndex)
+            let differs = (0..<3).contains { original.bytes[base + $0] != modified.bytes[base + $0] }
+            if differs {
+                maxTouchedRow = max(maxTouchedRow, pixelIndex / width)
+            }
+        }
+
+        XCTAssertGreaterThan(
+            maxTouchedRow, height / 2,
+            "Expected touched pixels to be scattered across the whole image, not confined to the top rows"
+        )
+    }
+
+    func testRoundTrip_customSeedMustMatchOnBothEnds() throws {
+        let image = try Self.makeTestImage(width: 64, height: 64)
+        let encoded = try LSBSteganography.encode("seeded", into: image, seed: 0xDEAD_BEEF)
+
+        XCTAssertEqual(try LSBSteganography.decode(from: encoded, seed: 0xDEAD_BEEF), "seeded")
+        XCTAssertThrowsError(try LSBSteganography.decode(from: encoded)) { error in
+            XCTAssertEqual(error as? CaptainCloakError, .noHiddenPayloadFound)
+        }
+    }
+
     // MARK: - Test helpers
 
     private static func makeTestImage(width: Int, height: Int) throws -> CGImage {

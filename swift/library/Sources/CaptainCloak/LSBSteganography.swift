@@ -1,17 +1,22 @@
 import CoreGraphics
 import Foundation
 
-/// Hides a UTF-8 string in the least-significant bit of each pixel's R, G, and B channels
-/// (alpha is left untouched). This is a lossless-only technique: it survives exact pixel
-/// copies (e.g. a PNG screenshot) but will not survive JPEG re-encoding, resizing, or a
-/// photo taken of the screen.
+/// Hides a UTF-8 string in the least-significant bit of pixel R, G, and B channels (alpha is
+/// left untouched), scattered across the whole image in a seeded pseudo-random order rather than
+/// packed into a corner. This is a lossless-only technique: it survives exact pixel copies (e.g.
+/// a PNG screenshot) but will not survive JPEG re-encoding, resizing, or a photo taken of the
+/// screen.
 public enum LSBSteganography {
 
     /// 4 magic bytes ("CCLK") + 4-byte big-endian payload length, in bits.
     private static let headerBitCount = 64
     private static let magic: [UInt8] = Array("CCLK".utf8)
 
-    public static func encode(_ message: String, into cgImage: CGImage) throws -> CGImage {
+    /// Used when the caller doesn't supply their own seed. Encode and decode must agree on the
+    /// seed for a given image — it determines which pixels carry the payload, not an encryption key.
+    public static let defaultSeed: UInt64 = 0x4361_7074_436C_6F6B
+
+    public static func encode(_ message: String, into cgImage: CGImage, seed: UInt64 = defaultSeed) throws -> CGImage {
         let payloadBytes = Array(message.utf8)
         guard payloadBytes.count <= Int(UInt32.max) else {
             throw CaptainCloakError.payloadTooLargeForImage(requiredBits: .max, availableBits: 0)
@@ -23,15 +28,16 @@ public enum LSBSteganography {
 
         var buffer = try RGBAPixelBuffer.from(cgImage: cgImage)
 
-        let availableBits = buffer.width * buffer.height * 3
+        let pixelCount = buffer.width * buffer.height
+        let availableBits = pixelCount * 3
         guard bits.count <= availableBits else {
             throw CaptainCloakError.payloadTooLargeForImage(requiredBits: bits.count, availableBits: availableBits)
         }
 
+        var order = ScatterOrder(totalItems: pixelCount, seed: seed)
         var bitIndex = 0
-        let pixelCount = buffer.width * buffer.height
-        for pixelIndex in 0..<pixelCount {
-            if bitIndex >= bits.count { break }
+        while bitIndex < bits.count {
+            guard let pixelIndex = order.next() else { break } // unreachable given the capacity check above
             let base = buffer.pixelOffset(pixelIndex)
             for channel in 0..<3 where bitIndex < bits.count { // R, G, B
                 buffer.bytes[base + channel] = (buffer.bytes[base + channel] & 0xFE) | bits[bitIndex]
@@ -42,9 +48,10 @@ public enum LSBSteganography {
         return try buffer.toCGImage()
     }
 
-    public static func decode(from cgImage: CGImage) throws -> String {
+    public static func decode(from cgImage: CGImage, seed: UInt64 = defaultSeed) throws -> String {
         let buffer = try RGBAPixelBuffer.from(cgImage: cgImage)
-        var reader = BitReader(buffer: buffer)
+        let pixelCount = buffer.width * buffer.height
+        var reader = BitReader(buffer: buffer, order: ScatterOrder(totalItems: pixelCount, seed: seed))
 
         guard let magicBits = reader.readBits(32), bytesFromBits(magicBits) == magic else {
             throw CaptainCloakError.noHiddenPayloadFound
@@ -58,7 +65,7 @@ public enum LSBSteganography {
                 | UInt32(lengthBytes[2]) << 8 | UInt32(lengthBytes[3])
         )
 
-        let maxPossiblePayloadBytes = (buffer.width * buffer.height * 3 - headerBitCount) / 8
+        let maxPossiblePayloadBytes = (pixelCount * 3 - headerBitCount) / 8
         guard payloadLength >= 0, payloadLength <= maxPossiblePayloadBytes else {
             throw CaptainCloakError.corruptedPayload
         }
@@ -87,21 +94,22 @@ public enum LSBSteganography {
 
     private struct BitReader {
         let buffer: RGBAPixelBuffer
-        var pixelIndex = 0
+        var order: ScatterOrder
+        var currentPixelBase: Int?
         var channel = 0
 
         mutating func readBits(_ count: Int) -> [UInt8]? {
             var result: [UInt8] = []
             result.reserveCapacity(count)
             for _ in 0..<count {
-                guard pixelIndex < buffer.width * buffer.height else { return nil }
-                let base = buffer.pixelOffset(pixelIndex)
+                if channel == 0 {
+                    guard let pixelIndex = order.next() else { return nil }
+                    currentPixelBase = buffer.pixelOffset(pixelIndex)
+                }
+                guard let base = currentPixelBase else { return nil }
                 result.append(buffer.bytes[base + channel] & 1)
                 channel += 1
-                if channel == 3 {
-                    channel = 0
-                    pixelIndex += 1
-                }
+                if channel == 3 { channel = 0 }
             }
             return result
         }
