@@ -7,10 +7,10 @@ import Foundation
 /// luminance against the same chip sequence (a matched filter) — a positive correlation reads
 /// back a 1, negative reads back a 0 — so no reference to the original image is needed.
 ///
-/// This survives JPEG re-compression and mild resizing, unlike plain LSB. It does *not* yet
-/// correct for the perspective distortion, rotation, or heavy sensor noise a camera photo of a
-/// screen introduces — a camera-robust version would still need alignment/fiducial markers,
-/// forward error correction, and tiling the payload redundantly across the frame.
+/// This survives JPEG re-compression and mild resizing. It does *not* yet correct for the
+/// perspective distortion, rotation, or heavy sensor noise a camera photo of a screen introduces
+/// — a camera-robust version would still need alignment/fiducial markers, forward error
+/// correction, and tiling the payload redundantly across the frame.
 public enum SpreadSpectrumSteganography {
 
     private static let headerBitCount = 64

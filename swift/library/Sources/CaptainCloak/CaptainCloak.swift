@@ -9,10 +9,8 @@ import AppKit
 /// Public entry point for hiding and recovering a string in an image's pixels.
 ///
 /// Uses block-based spread-spectrum embedding (see `SpreadSpectrumSteganography`): it survives
-/// JPEG re-compression and mild resizing, at the cost of lower capacity than plain LSB. It does
-/// not yet correct for the perspective distortion a photographed screen introduces. For a
-/// lossless-copy-only, higher-capacity alternative (e.g. testing pipelines that never leave PNG),
-/// see `LSBSteganography` directly.
+/// JPEG re-compression and mild resizing. It does not yet correct for the perspective distortion
+/// a photographed screen introduces.
 public enum CaptainCloak {
     /// - Parameters:
     ///   - seed: Determines which blocks carry the payload and their embedding pattern. Decode

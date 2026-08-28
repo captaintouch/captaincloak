@@ -2,8 +2,8 @@
 /// a time, without materializing the full permutation up front. Given the same `seed` and
 /// `totalItems`, encode and decode walk items in the exact same scattered order.
 ///
-/// Index-agnostic: used both to scatter individual pixels (plain LSB) and to scatter blocks
-/// (spread-spectrum), whichever the caller is indexing.
+/// Index-agnostic: used to scatter blocks across an image for spread-spectrum embedding, but
+/// works for any indexed collection of items.
 ///
 /// Implemented as a partial Fisher-Yates shuffle backed by a sparse dictionary of swaps, so pulling
 /// K indices out of N total costs O(K), not O(N) — important since a short message only needs a
